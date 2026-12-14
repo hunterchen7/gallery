@@ -10,6 +10,7 @@
  */
 
 const AUTH_STORAGE_KEY = "gallery_auth_key";
+export const HIDE_CONTROLS_KEY = "gallery_hide_controls";
 const SALT = "gallery-auth-salt-v1"; // Fixed salt for key derivation
 
 /**
@@ -130,7 +131,13 @@ export function getStoredAuthKey(): string | null {
 export function clearAuthKey(): void {
   if (typeof localStorage !== "undefined") {
     localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(HIDE_CONTROLS_KEY);
   }
+}
+
+export function signOut() {
+  clearAuthKey();
+  window.location.replace("/");
 }
 
 /**

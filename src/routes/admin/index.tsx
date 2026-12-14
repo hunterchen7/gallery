@@ -10,7 +10,7 @@ import {
   Plus,
 } from "lucide-solid";
 import { CollectionModal } from "~/components/admin/CollectionModal";
-import { getStoredAuthKey, isAuthenticated } from "~/lib/auth";
+import { getStoredAuthKey, isAuthenticated, signOut } from "~/lib/auth";
 import type { CollectionListItem } from "~/lib/collection-data";
 
 export default function AdminPage() {
@@ -57,7 +57,7 @@ export default function AdminPage() {
   return (
     <main class="min-h-screen bg-zinc-950 px-4 py-8 font-mono text-violet-200 sm:px-6">
       <div class="mx-auto max-w-5xl">
-        <header class="mb-8 flex items-center justify-between gap-4">
+        <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div class="flex min-w-0 items-center gap-3">
             <A
               href="/"
@@ -78,6 +78,12 @@ export default function AdminPage() {
           </div>
 
           <Show when={isAuthed()}>
+            <button
+              onClick={signOut}
+              class="ml-auto rounded-lg px-3 py-2 text-sm hover:bg-zinc-800"
+            >
+              Sign out
+            </button>
             <button
               onClick={() => setCollectionModal("new")}
               class="flex shrink-0 items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-violet-500"

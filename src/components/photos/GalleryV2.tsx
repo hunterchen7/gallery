@@ -17,8 +17,10 @@ import {
 } from "@solidjs/router";
 import {
   Check,
+  EyeOff,
   GripVertical,
   Loader2,
+  LogOut,
   Redo2,
   Settings,
   Shuffle,
@@ -27,7 +29,7 @@ import {
 } from "lucide-solid";
 import { Photo as PhotoComponent } from "~/components/photos/Photo";
 import { Carousel } from "~/components/photos/Carousel";
-import { getStoredAuthKey, isAuthenticated } from "~/lib/auth";
+import { getStoredAuthKey, HIDE_CONTROLS_KEY, isAuthenticated, signOut } from "~/lib/auth";
 import { GalleryActions } from "~/components/photos/GalleryActions";
 import { UploadButton } from "~/components/admin/UploadButton";
 import { type GalleryPhoto, S3_PREFIX } from "~/types/photo";
@@ -167,6 +169,8 @@ export function Gallery(props: GalleryProps) {
   const preloadRoute = usePreloadRoute();
   const { collections, collectionsLoaded, loadCollections } = useCollections();
   const [isAdmin, setIsAdmin] = createSignal(false);
+  const [controlsHidden, setControlsHidden] = createSignal(false);
+  const editing = () => isAdmin() && !controlsHidden();
   const [displayName, setDisplayName] = createSignal("gallery");
   const [displayDescription, setDisplayDescription] = createSignal("");
   const [draftName, setDraftName] = createSignal("gallery");
@@ -193,6 +197,8 @@ export function Gallery(props: GalleryProps) {
   let pendingSlotTimer: number | undefined;
   let lastSlottedPhotoId: string | undefined;
   let slotLockedUntil = 0;
+  const [showHint, setShowHint] = createSignal(false);
+  let hintTimer: number | undefined;
   let collectionPreloadTimer: number | undefined;
 
   const photos = () => editablePhotos();
@@ -249,6 +255,7 @@ export function Gallery(props: GalleryProps) {
     window.addEventListener("keydown", handleEditKeyDown);
     void (async () => {
       const authenticated = isAuthenticated();
+      setControlsHidden(sessionStorage.getItem(HIDE_CONTROLS_KEY) === "1");
       setIsAdmin(authenticated);
       if (authenticated || !props.initialCollections) {
         await loadCollections();
@@ -279,6 +286,7 @@ export function Gallery(props: GalleryProps) {
 
   onCleanup(() => {
     if (typeof window === "undefined") return;
+    window.clearTimeout(hintTimer);
     window.removeEventListener("keydown", handleEditKeyDown);
     if (collectionPreloadTimer !== undefined) {
       window.clearTimeout(collectionPreloadTimer);
@@ -418,7 +426,7 @@ export function Gallery(props: GalleryProps) {
     event: PointerEvent,
   ) {
     if (
-      !isAdmin() ||
+      !editing() ||
       (event.pointerType === "mouse" && event.button !== 0)
     ) {
       return;
@@ -608,7 +616,7 @@ export function Gallery(props: GalleryProps) {
   }
 
   function handleEditKeyDown(event: KeyboardEvent) {
-    if (!isAdmin() || busy() || !(event.metaKey || event.ctrlKey)) return;
+    if (!editing() || busy() || !(event.metaKey || event.ctrlKey)) return;
     const target = event.target as HTMLElement | null;
     if (target?.matches("input, textarea, select, [contenteditable=true]")) {
       return;
@@ -815,6 +823,22 @@ export function Gallery(props: GalleryProps) {
     if (renamed) await loadCollections(true);
   }
 
+  function hideControls() {
+    sessionStorage.setItem(HIDE_CONTROLS_KEY, "1");
+    setControlsHidden(true);
+    setDetailsStatus(undefined);
+    setMessage(undefined);
+    setShowHint(true);
+    window.clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => setShowHint(false), 3000);
+  }
+
+  function showControls() {
+    sessionStorage.removeItem(HIDE_CONTROLS_KEY);
+    setControlsHidden(false);
+    setShowHint(false);
+  }
+
   async function handleUploadComplete() {
     if (hasPendingChanges()) {
       if (!(await saveCollectionDetails())) return;
@@ -859,8 +883,17 @@ export function Gallery(props: GalleryProps) {
     <GalleryShell
       title={
         <Show
-          when={isAdmin() && props.currentCollectionId}
-          fallback={displayName()}
+          when={editing() && props.currentCollectionId}
+          fallback={
+            <Show when={isAdmin() && controlsHidden()} fallback={displayName()}>
+              <button
+                onClick={showControls}
+                aria-label={`${displayName()} — show admin controls`}
+              >
+                {displayName()}
+              </button>
+            </Show>
+          }
         >
           <input
             value={draftName()}
@@ -871,7 +904,40 @@ export function Gallery(props: GalleryProps) {
         </Show>
       }
     >
-      <Show when={isAdmin() && collectionsLoaded()}>
+      <Show when={showHint()}>
+        <p role="status" class="pointer-events-none fixed bottom-4 inset-x-0 z-50 text-sm">
+          <span class="rounded-full bg-zinc-900 px-4 py-2 shadow-lg">
+            Tap the title to show controls
+          </span>
+        </p>
+      </Show>
+
+      <Show when={editing()}>
+        <div class="fixed bottom-4 right-4 z-40 flex items-center rounded-full bg-zinc-900/90 p-1 text-xs shadow-lg backdrop-blur-sm">
+          <button
+            onClick={hideControls}
+            disabled={busy() || savingDetails()}
+            class="flex items-center gap-2 rounded-full px-3 py-2 hover:bg-zinc-800 disabled:opacity-45"
+          >
+            <EyeOff class="h-4 w-4" />
+            Hide controls
+          </button>
+          <button
+            onClick={() => {
+              if (!hasPendingChanges() || confirm("Sign out without saving your gallery changes?")) {
+                signOut();
+              }
+            }}
+            disabled={busy() || savingDetails()}
+            class="flex items-center gap-2 rounded-full px-3 py-2 hover:bg-zinc-800 disabled:opacity-45"
+          >
+            <LogOut class="h-4 w-4" />
+            Sign out
+          </button>
+        </div>
+      </Show>
+
+      <Show when={editing() && collectionsLoaded()}>
         <UploadButton
           collections={collections()}
           defaultCollectionId={props.currentCollectionId}
@@ -1010,7 +1076,7 @@ export function Gallery(props: GalleryProps) {
       <div class="mx-4 mb-4 text-xs text-violet-200 md:text-sm">
         <div class="relative mx-auto h-8 max-w-2xl px-3">
           <Show
-            when={isAdmin() && props.currentCollectionId}
+            when={editing() && props.currentCollectionId}
             fallback={
               <Show
                 when={props.currentCollection}
@@ -1036,7 +1102,7 @@ export function Gallery(props: GalleryProps) {
         </div>
 
         <GalleryActions
-          isAdmin={isAdmin()}
+          isAdmin={editing()}
           collections={visibleCollections()}
           collectionsLoaded={visibleCollectionsLoaded()}
           currentCollectionId={props.currentCollectionId}
@@ -1066,7 +1132,7 @@ export function Gallery(props: GalleryProps) {
                     photo={photo}
                     index={index()}
                     onClick={() => handlePhotoClick(photo, index())}
-                    editing={isAdmin()}
+                    editing={editing()}
                     selected={selectedPhotoIds().has(photo.id)}
                     dragging={
                       dragState()?.active && dragState()?.photo.id === photo.id
